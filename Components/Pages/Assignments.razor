@@ -1,0 +1,348 @@
+@page "/assignments"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using StudentAssignmentPlanner.Models
+@using StudentAssignmentPlanner.Data
+@inject IDbContextFactory<PlannerDbContext> DbFactory
+
+<PageTitle>Assignments</PageTitle>
+
+<h1>My Assignments</h1>
+
+<p>Manage your assignments and track upcoming deadlines.</p>
+
+@if (courses.Count == 0)
+{
+    <div class="alert alert-warning">
+        Please <a href="courses">add a course</a>
+        before creating an assignment.
+    </div>
+}
+else
+{
+    <div class="card mb-4">
+        <div class="card-body">
+
+            <h4>@(editingId == 0 ? "Add Assignment" : "Edit Assignment")</h4>
+
+            <div class="mb-3">
+                <label class="form-label">Assignment Title</label>
+                <input class="form-control"
+                       @bind="title"
+                       @bind:event="oninput"
+                       placeholder="Enter assignment title" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Description</label>
+                <textarea class="form-control"
+                          @bind="description"
+                          rows="3"></textarea>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Course</label>
+                <select class="form-select" @bind="courseId">
+                    <option value="0">Select a course</option>
+
+                    @foreach (var course in courses)
+                    {
+                        <option value="@course.Id">
+                            @course.Name
+                        </option>
+                    }
+                </select>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Due Date</label>
+                <input type="date"
+                       class="form-control"
+                       @bind="dueDate" />
+            </div>
+
+            <button class="btn btn-primary"
+                    @onclick="SaveAssignment"
+                    disabled="@(string.IsNullOrWhiteSpace(title) || courseId == 0)">
+                @(editingId == 0 ? "Add Assignment" : "Save Changes")
+            </button>
+
+            @if (editingId != 0)
+            {
+                <button class="btn btn-secondary ms-2"
+                        @onclick="ResetForm">
+                    Cancel
+                </button>
+            }
+
+        </div>
+    </div>
+}
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert alert-info">@message</div>
+}
+
+<h4>Assignment List</h4>
+
+<div class="row g-3 mb-3">
+    <div class="col-md-6">
+        <label class="form-label">Filter by Course</label>
+
+        <select class="form-select" @bind="filterCourseId">
+            <option value="0">All Courses</option>
+
+            @foreach (var course in courses)
+            {
+                <option value="@course.Id">
+                    @course.Name
+                </option>
+            }
+        </select>
+    </div>
+
+    <div class="col-md-6">
+        <label class="form-label">Filter by Status</label>
+
+        <select class="form-select" @bind="filterStatus">
+            <option value="All">All Assignments</option>
+            <option value="Pending">Pending</option>
+            <option value="Completed">Completed</option>
+            <option value="Overdue">Overdue</option>
+        </select>
+    </div>
+</div>
+
+@if (!FilteredAssignments.Any())
+{
+    <p>No assignments match your selected filters.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr>
+                    <th>Assignment</th>
+                    <th>Course</th>
+                    <th>Due Date</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                @foreach (var assignment in FilteredAssignments)
+                {
+                    <tr>
+                        <td>
+                            <strong>@assignment.Title</strong>
+
+                            @if (!string.IsNullOrWhiteSpace(assignment.Description))
+                            {
+                                <div class="small text-muted">
+                                    @assignment.Description
+                                </div>
+                            }
+                        </td>
+
+                        <td>@assignment.Course?.Name</td>
+
+                        <td>
+                            @assignment.DueDate.ToString("MMM dd, yyyy")
+                        </td>
+
+                        <td>
+                            @if (assignment.IsCompleted)
+                            {
+                                <span class="badge bg-success">
+                                    Completed
+                                </span>
+                            }
+                            else if (assignment.DueDate.Date < DateTime.Today)
+                            {
+                                <span class="badge bg-danger">
+                                    Overdue
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-warning text-dark">
+                                    Pending
+                                </span>
+                            }
+                        </td>
+
+                        <td>
+                            <button class="btn btn-success btn-sm"
+                                    @onclick="() => ToggleCompletion(assignment.Id)">
+                                @(assignment.IsCompleted ? "Undo" : "Complete")
+                            </button>
+
+                            <button class="btn btn-warning btn-sm"
+                                    @onclick="() => EditAssignment(assignment)">
+                                Edit
+                            </button>
+
+                            <button class="btn btn-danger btn-sm"
+                                    @onclick="() => DeleteAssignment(assignment.Id)">
+                                Delete
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    
+    private List<Assignment> assignments = new();
+    private List<Course> courses = new();
+
+    private string title = string.Empty;
+    private string description = string.Empty;
+    private string message = string.Empty;
+
+    private DateTime dueDate = DateTime.Today;
+    private int courseId;
+    private int editingId;
+
+    private int filterCourseId = 0;
+private string filterStatus = "All";
+
+private IEnumerable<Assignment> FilteredAssignments =>
+    assignments.Where(a =>
+        (filterCourseId == 0 || a.CourseId == filterCourseId)
+        &&
+        (filterStatus switch
+        {
+            "Pending" => !a.IsCompleted &&
+                         a.DueDate.Date >= DateTime.Today,
+
+            "Completed" => a.IsCompleted,
+
+            "Overdue" => !a.IsCompleted &&
+                         a.DueDate.Date < DateTime.Today,
+
+            _ => true
+        }));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        courses = await db.Courses
+            .OrderBy(c => c.Name)
+            .ToListAsync();
+
+        assignments = await db.Assignments
+            .Include(a => a.Course)
+            .OrderBy(a => a.IsCompleted)
+            .ThenBy(a => a.DueDate)
+            .ToListAsync();
+    }
+
+    private async Task SaveAssignment()
+    {
+        if (string.IsNullOrWhiteSpace(title) || courseId == 0)
+            return;
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        if (editingId == 0)
+        {
+            db.Assignments.Add(new Assignment
+            {
+                Title = title.Trim(),
+                Description = description.Trim(),
+                CourseId = courseId,
+                DueDate = dueDate.Date,
+                IsCompleted = false
+            });
+
+            message = "Assignment added successfully.";
+        }
+        else
+        {
+            var assignment = await db.Assignments.FindAsync(editingId);
+
+            if (assignment == null)
+                return;
+
+            assignment.Title = title.Trim();
+            assignment.Description = description.Trim();
+            assignment.CourseId = courseId;
+            assignment.DueDate = dueDate.Date;
+
+            message = "Assignment updated successfully.";
+        }
+
+        await db.SaveChangesAsync();
+
+        ResetForm();
+        await LoadData();
+    }
+
+    private void EditAssignment(Assignment assignment)
+    {
+        editingId = assignment.Id;
+        title = assignment.Title;
+        description = assignment.Description;
+        courseId = assignment.CourseId;
+        dueDate = assignment.DueDate;
+        message = string.Empty;
+    }
+
+    private async Task ToggleCompletion(int id)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        var assignment = await db.Assignments.FindAsync(id);
+
+        if (assignment == null)
+            return;
+
+        assignment.IsCompleted = !assignment.IsCompleted;
+
+        await db.SaveChangesAsync();
+        await LoadData();
+
+        message = "Assignment status updated.";
+    }
+
+    private async Task DeleteAssignment(int id)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        var assignment = await db.Assignments.FindAsync(id);
+
+        if (assignment == null)
+            return;
+
+        db.Assignments.Remove(assignment);
+
+        await db.SaveChangesAsync();
+
+        ResetForm();
+        await LoadData();
+
+        message = "Assignment deleted successfully.";
+    }
+
+    private void ResetForm()
+    {
+        editingId = 0;
+        title = string.Empty;
+        description = string.Empty;
+        courseId = 0;
+        dueDate = DateTime.Today;
+    }
+}

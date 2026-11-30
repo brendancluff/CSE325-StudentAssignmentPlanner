@@ -1,0 +1,169 @@
+@page "/courses"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using StudentAssignmentPlanner.Models
+@using StudentAssignmentPlanner.Data
+@inject IDbContextFactory<PlannerDbContext> DbFactory
+
+<PageTitle>Courses</PageTitle>
+
+<h1>My Courses</h1>
+
+<p>Manage your courses and organize your assignments.</p>
+
+<div class="card mb-4">
+    <div class="card-body">
+        <h4>@(editingId == 0 ? "Add Course" : "Edit Course")</h4>
+
+        <div class="mb-3">
+            <label class="form-label">Course Name</label>
+            <input class="form-control"
+                   @bind="courseName"
+                   placeholder="Example: CSE 325" />
+        </div>
+
+        <button class="btn btn-primary"
+                @onclick="SaveCourse"
+                disabled="@string.IsNullOrWhiteSpace(courseName)">
+            @(editingId == 0 ? "Add Course" : "Save Changes")
+        </button>
+
+        @if (editingId != 0)
+        {
+            <button class="btn btn-secondary ms-2"
+                    @onclick="CancelEdit">
+                Cancel
+            </button>
+        }
+    </div>
+</div>
+
+@if (courses.Count == 0)
+{
+    <p>No courses have been added yet.</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <th>Course Name</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var course in courses)
+            {
+                <tr>
+                    <td>@course.Name</td>
+                    <td>
+                        <button class="btn btn-warning btn-sm"
+                                @onclick="() => EditCourse(course)">
+                            Edit
+                        </button>
+
+                        <button class="btn btn-danger btn-sm"
+                                @onclick="() => DeleteCourse(course.Id)">
+                            Delete
+                        </button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert alert-info">@message</div>
+}
+
+@code {
+    private List<Course> courses = new();
+    private string courseName = string.Empty;
+    private string message = string.Empty;
+    private int editingId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCourses();
+    }
+
+    private async Task LoadCourses()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        courses = await db.Courses
+            .OrderBy(c => c.Name)
+            .ToListAsync();
+    }
+
+    private async Task SaveCourse()
+    {
+        if (string.IsNullOrWhiteSpace(courseName))
+            return;
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        if (editingId == 0)
+        {
+            db.Courses.Add(new Course
+            {
+                Name = courseName.Trim()
+            });
+
+            message = "Course added successfully.";
+        }
+        else
+        {
+            var course = await db.Courses.FindAsync(editingId);
+
+            if (course == null)
+                return;
+
+            course.Name = courseName.Trim();
+            message = "Course updated successfully.";
+        }
+
+        await db.SaveChangesAsync();
+
+        CancelEdit();
+        await LoadCourses();
+    }
+
+    private void EditCourse(Course course)
+    {
+        editingId = course.Id;
+        courseName = course.Name;
+        message = string.Empty;
+    }
+
+    private void CancelEdit()
+    {
+        editingId = 0;
+        courseName = string.Empty;
+    }
+
+    private async Task DeleteCourse(int id)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        if (await db.Assignments.AnyAsync(a => a.CourseId == id))
+        {
+            message = "Remove this course's assignments before deleting it.";
+            return;
+        }
+
+        var course = await db.Courses.FindAsync(id);
+
+        if (course != null)
+        {
+            db.Courses.Remove(course);
+            await db.SaveChangesAsync();
+
+            CancelEdit();
+            message = "Course deleted successfully.";
+            await LoadCourses();
+        }
+    }
+}
