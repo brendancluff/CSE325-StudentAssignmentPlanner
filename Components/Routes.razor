@@ -1,6 +1,27 @@
 ﻿<Router AppAssembly="typeof(Program).Assembly">
     <Found Context="routeData">
-        <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
+        <AuthorizeRouteView RouteData="routeData"
+                            DefaultLayout="typeof(Layout.MainLayout)">
+            <NotAuthorized>
+                <div class="alert alert-warning m-3">
+                    <h4>Authentication Required</h4>
+                    <p>Please log in to access your student planner.</p>
+
+                    <a href="/login" class="btn btn-primary">
+                        Log In
+                    </a>
+
+                    <a href="/register" class="btn btn-outline-primary">
+                        Create Account
+                    </a>
+                </div>
+            </NotAuthorized>
+
+            <Authorizing>
+                <p>Checking authentication...</p>
+            </Authorizing>
+        </AuthorizeRouteView>
+
         <FocusOnNavigate RouteData="routeData" Selector="h1" />
     </Found>
 </Router>

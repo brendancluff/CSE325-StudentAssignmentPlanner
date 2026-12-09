@@ -1,9 +1,15 @@
+
 @page "/courses"
+@attribute [Authorize]
 @rendermode InteractiveServer
 @using Microsoft.EntityFrameworkCore
+@using Microsoft.JSInterop
 @using StudentAssignmentPlanner.Models
 @using StudentAssignmentPlanner.Data
 @inject IDbContextFactory<PlannerDbContext> DbFactory
+@inject AuthenticationStateProvider AuthProvider
+@inject IJSRuntime JS
+@inject ILogger<Courses> Logger
 
 <PageTitle>Courses</PageTitle>
 
@@ -13,30 +19,55 @@
 
 <div class="card mb-4">
     <div class="card-body">
-        <h4>@(editingId == 0 ? "Add Course" : "Edit Course")</h4>
+        <h2 class="h4">
+            @(editingId == 0 ? "Add Course" : "Edit Course")
+        </h2>
 
         <div class="mb-3">
-            <label class="form-label">Course Name</label>
-            <input class="form-control"
+            <label for="courseName" class="form-label">
+                Course Name
+            </label>
+
+            <input id="courseName"
+                   class="form-control"
                    @bind="courseName"
+                   @bind:event="oninput"
+                   aria-required="true"
+                   aria-describedby="courseHelp"
                    placeholder="Example: CSE 325" />
+
+            <div id="courseHelp" class="form-text">
+                Enter a unique course name of up to 100 characters.
+            </div>
         </div>
 
         <button class="btn btn-primary"
                 @onclick="SaveCourse"
-                disabled="@string.IsNullOrWhiteSpace(courseName)">
+                disabled="@isBusy">
             @(editingId == 0 ? "Add Course" : "Save Changes")
         </button>
 
         @if (editingId != 0)
         {
             <button class="btn btn-secondary ms-2"
-                    @onclick="CancelEdit">
+                    @onclick="CancelEdit"
+                    disabled="@isBusy">
                 Cancel
             </button>
         }
     </div>
 </div>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(isError ? "alert-danger" : "alert-success")"
+         role="status"
+         aria-live="polite">
+        @message
+    </div>
+}
+
+<h2 class="h4">Course List</h2>
 
 @if (courses.Count == 0)
 {
@@ -44,91 +75,165 @@
 }
 else
 {
-    <table class="table table-striped">
-        <thead>
-            <tr>
-                <th>Course Name</th>
-                <th>Actions</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var course in courses)
-            {
+    <div class="table-responsive">
+        <table class="table table-striped align-middle">
+            <caption class="visually-hidden">
+                Your registered courses
+            </caption>
+
+            <thead>
                 <tr>
-                    <td>@course.Name</td>
-                    <td>
-                        <button class="btn btn-warning btn-sm"
-                                @onclick="() => EditCourse(course)">
-                            Edit
-                        </button>
-
-                        <button class="btn btn-danger btn-sm"
-                                @onclick="() => DeleteCourse(course.Id)">
-                            Delete
-                        </button>
-                    </td>
+                    <th scope="col">Course Name</th>
+                    <th scope="col">Actions</th>
                 </tr>
-            }
-        </tbody>
-    </table>
-}
+            </thead>
 
-@if (!string.IsNullOrEmpty(message))
-{
-    <div class="alert alert-info">@message</div>
+            <tbody>
+                @foreach (var course in courses)
+                {
+                    <tr>
+                        <td>@course.Name</td>
+
+                        <td>
+                            <div class="d-flex flex-wrap gap-2">
+                                <button class="btn btn-warning btn-sm"
+                                        aria-label="@($"Edit {course.Name}")"
+                                        disabled="@isBusy"
+                                        @onclick="() => EditCourse(course)">
+                                    Edit
+                                </button>
+
+                                <button class="btn btn-danger btn-sm"
+                                        aria-label="@($"Delete {course.Name}")"
+                                        disabled="@isBusy"
+                                        @onclick="() => DeleteCourse(course.Id)">
+                                    Delete
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
 }
 
 @code {
+    private string userId = string.Empty;
     private List<Course> courses = new();
     private string courseName = string.Empty;
     private string message = string.Empty;
     private int editingId;
+    private bool isError;
+    private bool isBusy;
 
     protected override async Task OnInitializedAsync()
     {
+        var authState = await AuthProvider.GetAuthenticationStateAsync();
+
+        userId = authState.User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? throw new UnauthorizedAccessException();
+
         await LoadCourses();
     }
 
+    // Load only courses belonging to the authenticated student.
     private async Task LoadCourses()
     {
-        await using var db = await DbFactory.CreateDbContextAsync();
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
 
-        courses = await db.Courses
-            .OrderBy(c => c.Name)
-            .ToListAsync();
+            courses = await db.Courses
+                .Where(c => c.UserId == userId)
+                .OrderBy(c => c.Name)
+                .ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unable to load courses.");
+            ShowMessage("Unable to load courses. Please try again.", true);
+        }
     }
 
     private async Task SaveCourse()
     {
-        if (string.IsNullOrWhiteSpace(courseName))
+        if (isBusy)
             return;
 
-        await using var db = await DbFactory.CreateDbContextAsync();
-
-        if (editingId == 0)
+        if (string.IsNullOrWhiteSpace(courseName))
         {
-            db.Courses.Add(new Course
+            ShowMessage("Please enter a course name.", true);
+            return;
+        }
+
+        if (courseName.Trim().Length > 100)
+        {
+            ShowMessage("Course names cannot exceed 100 characters.", true);
+            return;
+        }
+
+        isBusy = true;
+
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            var normalizedName = courseName.Trim().ToLower();
+
+            // Prevent duplicate course names for the current student.
+            if (await db.Courses.AnyAsync(c =>
+                c.UserId == userId &&
+                c.Id != editingId &&
+                c.Name.ToLower() == normalizedName))
             {
-                Name = courseName.Trim()
-            });
-
-            message = "Course added successfully.";
-        }
-        else
-        {
-            var course = await db.Courses.FindAsync(editingId);
-
-            if (course == null)
+                ShowMessage("A course with this name already exists.", true);
                 return;
+            }
 
-            course.Name = courseName.Trim();
-            message = "Course updated successfully.";
+            bool adding = editingId == 0;
+
+            if (adding)
+            {
+                db.Courses.Add(new Course
+                {
+                    Name = courseName.Trim(),
+                    UserId = userId
+                });
+            }
+            else
+            {
+                var course = await db.Courses.FirstOrDefaultAsync(c =>
+                    c.Id == editingId && c.UserId == userId);
+
+                if (course == null)
+                {
+                    ShowMessage("Course not found.", true);
+                    return;
+                }
+
+                course.Name = courseName.Trim();
+            }
+
+            await db.SaveChangesAsync();
+
+            CancelEdit();
+
+            ShowMessage(adding
+                ? "Course added successfully."
+                : "Course updated successfully.");
+
+            await LoadCourses();
         }
-
-        await db.SaveChangesAsync();
-
-        CancelEdit();
-        await LoadCourses();
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unable to save course.");
+            ShowMessage("Unable to save the course. Please try again.", true);
+        }
+        finally
+        {
+            isBusy = false;
+        }
     }
 
     private void EditCourse(Course course)
@@ -142,28 +247,69 @@ else
     {
         editingId = 0;
         courseName = string.Empty;
+        message = string.Empty;
     }
 
     private async Task DeleteCourse(int id)
     {
-        await using var db = await DbFactory.CreateDbContextAsync();
-
-        if (await db.Assignments.AnyAsync(a => a.CourseId == id))
-        {
-            message = "Remove this course's assignments before deleting it.";
+        if (isBusy)
             return;
-        }
 
-        var course = await db.Courses.FindAsync(id);
+        isBusy = true;
 
-        if (course != null)
+        try
         {
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            // Verify ownership before deleting a course.
+            var course = await db.Courses.FirstOrDefaultAsync(c =>
+                c.Id == id && c.UserId == userId);
+
+            if (course == null)
+            {
+                ShowMessage("Course not found.", true);
+                return;
+            }
+
+            // Protect assignments from accidental deletion.
+            if (await db.Assignments.AnyAsync(a => a.CourseId == id))
+            {
+                ShowMessage(
+                    "Remove this course's assignments before deleting it.",
+                    true);
+                return;
+            }
+
+            bool confirmed = await JS.InvokeAsync<bool>(
+                "confirm",
+                $"Are you sure you want to delete {course.Name}?");
+
+            if (!confirmed)
+                return;
+
             db.Courses.Remove(course);
+
             await db.SaveChangesAsync();
 
             CancelEdit();
-            message = "Course deleted successfully.";
+            ShowMessage("Course deleted successfully.");
+
             await LoadCourses();
         }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unable to delete course.");
+            ShowMessage("Unable to delete the course. Please try again.", true);
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private void ShowMessage(string text, bool error = false)
+    {
+        message = text;
+        isError = error;
     }
 }

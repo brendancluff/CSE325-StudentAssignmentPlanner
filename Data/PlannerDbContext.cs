@@ -1,9 +1,11 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using StudentAssignmentPlanner.Models;
 
 namespace StudentAssignmentPlanner.Data;
 
-public class PlannerDbContext : DbContext
+public class PlannerDbContext : IdentityDbContext<IdentityUser>
 {
     public PlannerDbContext(
         DbContextOptions<PlannerDbContext> options)

@@ -1,0 +1,85 @@
+@page "/login"
+@model StudentAssignmentPlanner.Pages.LoginModel
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1" />
+    <title>Login | Student Planner</title>
+    <link rel="stylesheet"
+          href="/bootstrap/bootstrap.min.css" />
+</head>
+
+<body class="bg-light">
+
+    <main class="container py-5">
+
+        <div class="card shadow-sm mx-auto"
+             style="max-width: 450px;">
+
+            <div class="card-body p-4">
+
+                <h1 class="h3 mb-3">Welcome Back</h1>
+
+                <p class="text-muted">
+                    Log in to manage your courses and assignments.
+                </p>
+
+                <form method="post">
+
+                    <div asp-validation-summary="All"
+                         class="text-danger"
+                         role="alert"></div>
+
+                    <div class="mb-3">
+                        <label asp-for="Input.Email"
+                               class="form-label"></label>
+
+                        <input asp-for="Input.Email"
+                               class="form-control"
+                               autocomplete="email"
+                               required />
+                    </div>
+
+                    <div class="mb-3">
+                        <label asp-for="Input.Password"
+                               class="form-label"></label>
+
+                        <input asp-for="Input.Password"
+                               class="form-control"
+                               autocomplete="current-password"
+                               required />
+                    </div>
+
+                    <div class="form-check mb-3">
+
+                        <input asp-for="Input.RememberMe"
+                               class="form-check-input" />
+
+                        <label asp-for="Input.RememberMe"
+                               class="form-check-label"></label>
+
+                    </div>
+
+                    <button type="submit"
+                            class="btn btn-primary w-100">
+                        Log In
+                    </button>
+
+                </form>
+
+                <p class="mt-3 mb-0 text-center">
+                    Don't have an account?
+                    <a href="/register">Create an account</a>
+                </p>
+
+            </div>
+
+        </div>
+
+    </main>
+
+</body>
+</html>

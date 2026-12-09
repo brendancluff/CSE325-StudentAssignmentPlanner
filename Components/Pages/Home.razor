@@ -1,9 +1,13 @@
-﻿@page "/"
+
+@page "/"
+@attribute [Authorize]
 @rendermode InteractiveServer
 @using Microsoft.EntityFrameworkCore
 @using StudentAssignmentPlanner.Models
 @using StudentAssignmentPlanner.Data
 @inject IDbContextFactory<PlannerDbContext> DbFactory
+@inject AuthenticationStateProvider AuthProvider
+@inject ILogger<Home> Logger
 
 <PageTitle>Student Assignment Planner</PageTitle>
 
@@ -13,136 +17,172 @@
     Stay organized, manage your courses, and keep track of deadlines.
 </p>
 
-<div class="row g-3 mb-4">
-
-    <div class="col-md-4">
-        <div class="card bg-primary text-white h-100">
-            <div class="card-body">
-                <h5>Total Courses</h5>
-                <h2>@totalCourses</h2>
-            </div>
-        </div>
+@if (isLoading)
+{
+    <p role="status">Loading your dashboard...</p>
+}
+else if (hasError)
+{
+    <div class="alert alert-danger" role="alert">
+        Unable to load your dashboard. Please try again.
     </div>
 
-    <div class="col-md-4">
-        <div class="card bg-dark text-white h-100">
-            <div class="card-body">
-                <h5>Total Assignments</h5>
-                <h2>@totalAssignments</h2>
+    <button class="btn btn-primary" @onclick="LoadDashboard">
+        Try Again
+    </button>
+}
+else
+{
+    <h2 class="h4 mb-3">Assignment Overview</h2>
+
+    <div class="row g-3 mb-4">
+
+        <div class="col-sm-6 col-lg-4">
+            <div class="card border-primary h-100">
+                <div class="card-body">
+                    <h3 class="h6">Total Courses</h3>
+                    <p class="display-6 fw-bold mb-0">@totalCourses</p>
+                </div>
             </div>
         </div>
-    </div>
 
-    <div class="col-md-4">
-        <div class="card bg-warning text-dark h-100">
-            <div class="card-body">
-                <h5>Pending Assignments</h5>
-                <h2>@pendingAssignments</h2>
+        <div class="col-sm-6 col-lg-4">
+            <div class="card border-dark h-100">
+                <div class="card-body">
+                    <h3 class="h6">Total Assignments</h3>
+                    <p class="display-6 fw-bold mb-0">@totalAssignments</p>
+                </div>
             </div>
         </div>
-    </div>
 
-    <div class="col-md-4">
-        <div class="card bg-success text-white h-100">
-            <div class="card-body">
-                <h5>Completed Assignments</h5>
-                <h2>@completedAssignments</h2>
+        <div class="col-sm-6 col-lg-4">
+            <div class="card border-warning h-100">
+                <div class="card-body">
+                    <h3 class="h6">Pending Assignments</h3>
+                    <p class="display-6 fw-bold mb-0">@pendingAssignments</p>
+                </div>
             </div>
         </div>
-    </div>
 
-    <div class="col-md-4">
-        <div class="card bg-danger text-white h-100">
-            <div class="card-body">
-                <h5>Overdue Assignments</h5>
-                <h2>@overdueAssignments</h2>
+        <div class="col-sm-6 col-lg-4">
+            <div class="card border-success h-100">
+                <div class="card-body">
+                    <h3 class="h6">Completed Assignments</h3>
+                    <p class="display-6 fw-bold mb-0">@completedAssignments</p>
+                </div>
             </div>
         </div>
-    </div>
 
-    <div class="col-md-4">
-        <div class="card bg-info text-dark h-100">
-            <div class="card-body">
-                <h5>Completion Rate</h5>
-                <h2>@completionRate%</h2>
+        <div class="col-sm-6 col-lg-4">
+            <div class="card border-danger h-100">
+                <div class="card-body">
+                    <h3 class="h6">Overdue Assignments</h3>
+                    <p class="display-6 fw-bold mb-0">@overdueAssignments</p>
+                </div>
             </div>
         </div>
-    </div>
 
-</div>
-
-<div class="card mb-4">
-    <div class="card-body">
-        <h4>Overall Progress</h4>
-
-        <p>
-            @completedAssignments of @totalAssignments assignments completed.
-        </p>
-
-        <div class="progress" style="height: 25px;">
-            <div class="progress-bar bg-success"
-                 role="progressbar"
-                 style="width: @(completionRate)%"
-                 aria-valuenow="@completionRate"
-                 aria-valuemin="0"
-                 aria-valuemax="100">
-                @completionRate%
+        <div class="col-sm-6 col-lg-4">
+            <div class="card border-info h-100">
+                <div class="card-body">
+                    <h3 class="h6">Completion Rate</h3>
+                    <p class="display-6 fw-bold mb-0">@completionRate%</p>
+                </div>
             </div>
         </div>
+
     </div>
-</div>
 
-<div class="mb-4">
-    <a href="courses" class="btn btn-primary me-2">
-        Manage Courses
-    </a>
+    <section class="card mb-4" aria-labelledby="progressHeading">
+        <div class="card-body">
 
-    <a href="assignments" class="btn btn-success">
-        Manage Assignments
-    </a>
-</div>
+            <h2 id="progressHeading" class="h4">Overall Progress</h2>
 
-<div class="card">
-    <div class="card-body">
-
-        <h4>Upcoming Deadlines</h4>
-
-        @if (upcomingAssignments.Count == 0)
-        {
-            <p class="text-muted">
-                No upcoming assignments.
+            <p>
+                @completedAssignments of @totalAssignments
+                assignments completed.
             </p>
-        }
-        else
-        {
-            <div class="table-responsive">
-                <table class="table table-striped">
-                    <thead>
-                        <tr>
-                            <th>Assignment</th>
-                            <th>Course</th>
-                            <th>Due Date</th>
-                        </tr>
-                    </thead>
 
-                    <tbody>
-                        @foreach (var assignment in upcomingAssignments)
-                        {
-                            <tr>
-                                <td>@assignment.Title</td>
-                                <td>@assignment.Course?.Name</td>
-                                <td>
-                                    @assignment.DueDate.ToString("MMM dd, yyyy")
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
+            <div class="progress" style="height: 25px;">
+                <div class="progress-bar bg-success"
+                     role="progressbar"
+                     aria-label="Assignment completion progress"
+                     aria-valuenow="@completionRate"
+                     aria-valuemin="0"
+                     aria-valuemax="100"
+                     style="width: @(completionRate)%">
+                </div>
             </div>
-        }
+
+            <p class="mt-2 mb-0 fw-semibold">
+                @completionRate% completed
+            </p>
+
+        </div>
+    </section>
+
+    <div class="d-flex flex-wrap gap-2 mb-4">
+
+        <a href="courses" class="btn btn-primary">
+            Manage Courses
+        </a>
+
+        <a href="assignments" class="btn btn-success">
+            Manage Assignments
+        </a>
 
     </div>
-</div>
+
+    <section class="card" aria-labelledby="deadlinesHeading">
+        <div class="card-body">
+
+            <h2 id="deadlinesHeading" class="h4">
+                Upcoming Deadlines
+            </h2>
+
+            @if (upcomingAssignments.Count == 0)
+            {
+                <p class="text-muted">
+                    No upcoming assignments.
+                </p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-striped align-middle">
+
+                        <caption class="visually-hidden">
+                            Your next five upcoming assignment deadlines
+                        </caption>
+
+                        <thead>
+                            <tr>
+                                <th scope="col">Assignment</th>
+                                <th scope="col">Course</th>
+                                <th scope="col">Due Date</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            @foreach (var assignment in upcomingAssignments)
+                            {
+                                <tr>
+                                    <td>@assignment.Title</td>
+                                    <td>@assignment.Course?.Name</td>
+                                    <td>
+                                        @assignment.DueDate.ToString("MMM dd, yyyy")
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+
+                    </table>
+                </div>
+            }
+
+        </div>
+    </section>
+}
 
 @code {
     private int totalCourses;
@@ -152,42 +192,79 @@
     private int overdueAssignments;
     private int completionRate;
 
+    private bool isLoading = true;
+    private bool hasError;
+
     private List<Assignment> upcomingAssignments = new();
 
     protected override async Task OnInitializedAsync()
     {
-        await using var db = await DbFactory.CreateDbContextAsync();
+        await LoadDashboard();
+    }
 
-        var assignments = await db.Assignments
-            .Include(a => a.Course)
-            .ToListAsync();
+    // Calculate dashboard statistics for the authenticated student.
+    private async Task LoadDashboard()
+    {
+        isLoading = true;
+        hasError = false;
 
-        totalCourses = await db.Courses.CountAsync();
+        try
+        {
+            var authState =
+                await AuthProvider.GetAuthenticationStateAsync();
 
-        totalAssignments = assignments.Count;
+            var userId = authState.User
+                .FindFirstValue(ClaimTypes.NameIdentifier)
+                ?? throw new UnauthorizedAccessException();
 
-        completedAssignments = assignments
-            .Count(a => a.IsCompleted);
+            await using var db =
+                await DbFactory.CreateDbContextAsync();
 
-        pendingAssignments = assignments
-            .Count(a => !a.IsCompleted &&
-                        a.DueDate.Date >= DateTime.Today);
+            // Prevent access to other students' assignments.
+            var assignments = await db.Assignments
+                .Where(a => a.UserId == userId &&
+                            a.Course!.UserId == userId)
+                .Include(a => a.Course)
+                .ToListAsync();
 
-        overdueAssignments = assignments
-            .Count(a => !a.IsCompleted &&
-                        a.DueDate.Date < DateTime.Today);
+            totalCourses = await db.Courses
+                .CountAsync(c => c.UserId == userId);
 
-        completionRate = totalAssignments == 0
-            ? 0
-            : (int)Math.Round(
-                (double)completedAssignments /
-                totalAssignments * 100);
+            totalAssignments = assignments.Count;
 
-        upcomingAssignments = assignments
-            .Where(a => !a.IsCompleted &&
-                        a.DueDate.Date >= DateTime.Today)
-            .OrderBy(a => a.DueDate)
-            .Take(5)
-            .ToList();
+            completedAssignments = assignments
+                .Count(a => a.IsCompleted);
+
+            pendingAssignments = assignments
+                .Count(a => !a.IsCompleted &&
+                            a.DueDate.Date >= DateTime.Today);
+
+            overdueAssignments = assignments
+                .Count(a => !a.IsCompleted &&
+                            a.DueDate.Date < DateTime.Today);
+
+            // Avoid division by zero for new accounts.
+            completionRate = totalAssignments == 0
+                ? 0
+                : (int)Math.Round(
+                    (double)completedAssignments /
+                    totalAssignments * 100);
+
+            upcomingAssignments = assignments
+                .Where(a => !a.IsCompleted &&
+                            a.DueDate.Date >= DateTime.Today)
+                .OrderBy(a => a.DueDate)
+                .Take(5)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unable to load student dashboard.");
+            hasError = true;
+        }
+        finally
+        {
+            isLoading = false;
+        }
     }
 }
